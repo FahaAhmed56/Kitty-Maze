@@ -1,0 +1,67 @@
+{
+  "mazes": 500,
+  "unsolvable_skipped": 143,
+  "grid": "25x25, 28% walls, 10% mud (cost 3)",
+  "algorithms": {
+    "bfs": {
+      "expanded_mean": 427.708,
+      "expanded_median": 434.0,
+      "cost_ratio_mean": 1.1100671119825969,
+      "optimal_share": 0.092,
+      "worst_ratio": 1.434782608695652
+    },
+    "dijkstra": {
+      "expanded_mean": 422.688,
+      "expanded_median": 428.0,
+      "cost_ratio_mean": 1.0,
+      "optimal_share": 1.0,
+      "worst_ratio": 1.0
+    },
+    "greedy": {
+      "expanded_mean": 70.928,
+      "expanded_median": 63.0,
+      "cost_ratio_mean": 1.2733046455070633,
+      "optimal_share": 0.014,
+      "worst_ratio": 1.9166666666666667
+    },
+    "astar": {
+      "expanded_mean": 161.002,
+      "expanded_median": 143.5,
+      "cost_ratio_mean": 1.0,
+      "optimal_share": 1.0,
+      "worst_ratio": 1.0
+    }
+  },
+  "weighted_astar": {
+    "1.0": {
+      "expanded": 160.59666666666666,
+      "cost_ratio": 1.0,
+      "optimal_share": 1.0
+    },
+    "1.2": {
+      "expanded": 110.43333333333334,
+      "cost_ratio": 1.0065882252744573,
+      "optimal_share": 0.8666666666666667
+    },
+    "1.5": {
+      "expanded": 82.49333333333334,
+      "cost_ratio": 1.034917216273717,
+      "optimal_share": 0.49
+    },
+    "2.0": {
+      "expanded": 72.30666666666667,
+      "cost_ratio": 1.0863507962181786,
+      "optimal_share": 0.21333333333333335
+    },
+    "3.0": {
+      "expanded": 69.98666666666666,
+      "cost_ratio": 1.1440933356257772,
+      "optimal_share": 0.07333333333333333
+    },
+    "5.0": {
+      "expanded": 69.44333333333333,
+      "cost_ratio": 1.174333198245862,
+      "optimal_share": 0.04666666666666667
+    }
+  }
+}

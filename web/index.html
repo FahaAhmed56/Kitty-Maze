@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kitty Maze · watch AI search find the fish</title>
+<style>
+  :root { --bg:#fbf7ff; --card:#fff; --ink:#362f47; --muted:#9890aa; --line:#ece3f5;
+          --bfs:#7cc6fe; --dij:#b69cff; --gre:#ff9f43; --ast:#ff6fa0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Nunito", ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
+  .wrap { width: min(1180px, 95vw); margin: 22px auto; display: grid; grid-template-columns: auto 1fr; gap: 22px; }
+  .card { background: var(--card); border: 2px solid var(--line); border-radius: 28px; padding: 22px; box-shadow: 0 10px 30px #dccdee55; }
+  h1 { margin: 0; font-size: 27px; } h1 span { color: var(--ast); }
+  .sub { margin: 2px 0 12px; color: var(--muted); font-size: 14px; }
+  canvas { display: block; border-radius: 18px; cursor: crosshair; touch-action: none; }
+  .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; font-weight: 800; border: 2px solid transparent; border-radius: 15px; padding: 8px 14px; cursor: pointer; background: #f3eef9; color: var(--ink); }
+  button.on { border-color: var(--ink); }
+  button.go { background: var(--ast); color: #fff; }
+  .algo[data-a="bfs"] { background: #e3f3ff; } .algo[data-a="dijkstra"] { background: #eee6ff; }
+  .algo[data-a="greedy"] { background: #ffefdf; } .algo[data-a="astar"] { background: #ffe3ee; }
+  h2 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--muted); font-weight: 700; font-size: 12px; padding: 4px 6px; }
+  td { padding: 7px 6px; border-top: 2px solid var(--line); font-weight: 700; white-space: nowrap; }
+  td i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; }
+  .best { color: #2f9a50; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; }
+  label { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .msg { min-height: 26px; font-weight: 800; margin-top: 10px; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } canvas { width: 100%; height: auto; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="card">
+    <h1>Kitty <span>Maze</span> 🐱🐟</h1>
+    <p class="sub">draw walls & mud, then watch each AI search for the fish</p>
+    <canvas id="c" width="500" height="500"></canvas>
+    <div class="row tools">
+      <button class="tool on" data-t="wall">🧱 Wall</button>
+      <button class="tool" data-t="mud">🟫 Mud (cost 3)</button>
+      <button class="tool" data-t="erase">🧽 Erase</button>
+      <button class="tool" data-t="cat">🐱 Move kitty</button>
+      <button class="tool" data-t="fish">🐟 Move fish</button>
+      <button id="rand">🎲 Random maze</button>
+      <button id="clear">✨ Clear</button>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Pick a search</h2>
+    <div class="row" style="margin-top:0">
+      <button class="algo" data-a="bfs">BFS</button>
+      <button class="algo" data-a="dijkstra">Dijkstra</button>
+      <button class="algo" data-a="greedy">Greedy</button>
+      <button class="algo on" data-a="astar">A*</button>
+      <button class="go" id="run">▶ Find the fish!</button>
+      <button id="all">🏁 Race all 4</button>
+    </div>
+    <div class="row"><label>A* weight <input type="range" id="w" min="1" max="5" step="0.1" value="1" /> <b id="wv">1.0</b></label>
+      <label>speed <input type="range" id="speed" min="1" max="30" value="6" /></label></div>
+    <div class="msg" id="msg">Kitty is hungry! Pick a search and press ▶</div>
+    <h2>Results on this maze</h2>
+    <table><thead><tr><th>search</th><th>cells explored</th><th>path cost</th><th>cheapest?</th></tr></thead><tbody id="tbl"></tbody></table>
+    <h2>Cheat sheet</h2>
+    <p class="muted"><b>BFS</b> spreads evenly and counts steps, so it walks straight through mud. <b>Dijkstra</b> counts real cost (mud = 3) — always cheapest, but explores in every direction. <b>Greedy</b> beelines toward the fish — fast but often a worse path. <b>A*</b> = cost so far + distance left: cheapest path while exploring far less than Dijkstra. Raise the <b>A* weight</b> above 1 and it gets faster but may stop being cheapest.</p>
+  </section>
+</div>
+<script>
+// ---------- same algorithms + tie-breaking as search.py ----------
+const N = 25, CELL = 20, WALL = 1, MUD = 2, COST = { 0: 1, 2: 3 };
+const MOVES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const COLORS = { bfs: "#7cc6fe", dijkstra: "#b69cff", greedy: "#ff9f43", astar: "#ff6fa0" };
+const NAMES = { bfs: "BFS", dijkstra: "Dijkstra", greedy: "Greedy", astar: "A*" };
+const $ = (s) => document.querySelector(s);
+const cv = $("#c"), ctx = cv.getContext("2d");
+let grid, cat = [1, N - 2], fish = [N - 2, 1], tool = "wall", algo = "astar", anim = null, view = null, results = {};
+
+class Heap {   // min-heap on [pri, h, counter, cell]
+  constructor() { this.a = []; }
+  less(i, j) { const x = this.a[i], y = this.a[j]; return x[0] !== y[0] ? x[0] < y[0] : x[1] !== y[1] ? x[1] < y[1] : x[2] < y[2]; }
+  push(v) { const a = this.a; a.push(v); let i = a.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (!this.less(i, p)) break; [a[i], a[p]] = [a[p], a[i]]; i = p; } }
+  pop() { const a = this.a, top = a[0], last = a.pop(); if (a.length) { a[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < a.length && this.less(l, m)) m = l; if (r < a.length && this.less(r, m)) m = r; if (m === i) break; [a[i], a[m]] = [a[m], a[i]]; i = m; } } return top; }
+  get size() { return this.a.length; }
+}
+const key = (x, y) => y * N + x;
+const hd = (x, y) => Math.abs(x - fish[0]) + Math.abs(y - fish[1]);
+function search(a, w = 1) {
+  const g = new Map([[key(...cat), 0]]), parent = new Map([[key(...cat), -1]]), closed = new Set(), order = [];
+  const open = new Heap(); let counter = 0;
+  open.push([0, hd(...cat), counter, cat]);
+  while (open.size) {
+    const [, , , cur] = open.pop(), k = key(...cur);
+    if (closed.has(k)) continue;
+    closed.add(k); order.push(cur);
+    if (cur[0] === fish[0] && cur[1] === fish[1]) {
+      const path = []; let p = k;
+      while (p !== -1) { path.push([p % N, Math.floor(p / N)]); p = parent.get(p); }
+      return { path: path.reverse(), cost: g.get(k), order };
+    }
+    for (const [dx, dy] of MOVES) {
+      const nx = cur[0] + dx, ny = cur[1] + dy, nk = key(nx, ny);
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N || grid[ny][nx] === WALL || closed.has(nk)) continue;
+      const ng = g.get(k) + COST[grid[ny][nx]];
+      if (a === "bfs") { if (g.has(nk)) continue; }
+      else if (ng >= (g.has(nk) ? g.get(nk) : Infinity)) continue;
+      g.set(nk, ng); parent.set(nk, k);
+      const hh = hd(nx, ny); counter++;
+      const pri = { bfs: counter, dijkstra: ng, greedy: hh, astar: ng + w * hh }[a];
+      open.push([pri, hh, counter, [nx, ny]]);
+    }
+  }
+  return { path: null, cost: Infinity, order };
+}
+
+// ---------- maze ----------
+function rng(seed) { return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296); }
+function randomMaze() {
+  const r = rng(Math.floor(Math.random() * 1e9));
+  grid = Array.from({ length: N }, () => Array.from({ length: N }, () => (r() < 0.28 ? WALL : r() < 0.1 ? MUD : 0)));
+  grid[cat[1]][cat[0]] = 0; grid[fish[1]][fish[0]] = 0; reset();
+}
+function clearMaze() { grid = Array.from({ length: N }, () => Array(N).fill(0)); reset(); }
+function reset() { cancelAnimationFrame(anim); view = null; results = {}; table(); draw(); $("#msg").textContent = "Kitty is hungry! Pick a search and press ▶"; }
+
+// ---------- drawing ----------
+function emoji(e, x, y, s = 17) { ctx.font = `${s}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(e, x * CELL + CELL / 2, y * CELL + CELL / 2 + 1); }
+function draw() {
+  ctx.fillStyle = "#fffdfb"; ctx.fillRect(0, 0, cv.width, cv.height);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (grid[y][x] === MUD) { ctx.fillStyle = "#e3cfae"; ctx.fillRect(x * CELL, y * CELL, CELL, CELL); ctx.fillStyle = "#cdb48d"; ctx.beginPath(); ctx.arc(x * CELL + 7, y * CELL + 8, 2, 0, 7); ctx.arc(x * CELL + 13, y * CELL + 13, 1.6, 0, 7); ctx.fill(); }
+  }
+  if (view) {
+    const col = COLORS[view.algo];
+    view.order.slice(0, view.n).forEach(([x, y], i) => { ctx.fillStyle = col + (i > view.n - 12 ? "cc" : "55"); ctx.beginPath(); ctx.roundRect(x * CELL + 2, y * CELL + 2, CELL - 4, CELL - 4, 5); ctx.fill(); });
+    if (view.n >= view.order.length && view.path) {
+      ctx.strokeStyle = "#362f47"; ctx.lineWidth = 4; ctx.lineCap = ctx.lineJoin = "round"; ctx.setLineDash([2, 7]); ctx.beginPath();
+      view.path.forEach(([x, y], i) => (i ? ctx.lineTo(x * CELL + 10, y * CELL + 10) : ctx.moveTo(x * CELL + 10, y * CELL + 10))); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (grid[y][x] === WALL) { ctx.fillStyle = "#4a3f5e"; ctx.beginPath(); ctx.roundRect(x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2, 4); ctx.fill(); }
+  ctx.strokeStyle = "#f1eaf7"; ctx.lineWidth = 1;
+  for (let i = 0; i <= N; i++) { ctx.beginPath(); ctx.moveTo(i * CELL, 0); ctx.lineTo(i * CELL, N * CELL); ctx.moveTo(0, i * CELL); ctx.lineTo(N * CELL, i * CELL); ctx.stroke(); }
+  let cx = cat[0], cy = cat[1];
+  if (view && view.path && view.n >= view.order.length) { const k = Math.min(Math.floor(view.walk), view.path.length - 1); [cx, cy] = view.path[k]; }
+  emoji("🐟", fish[0], fish[1]); emoji("🐱", cx, cy, 18);
+}
+function run(a, then) {
+  cancelAnimationFrame(anim);
+  const r = search(a, Number($("#w").value));
+  results[a] = r; view = { algo: a, order: r.order, path: r.path, n: 0, walk: 0 };
+  $("#msg").textContent = `${NAMES[a]} is searching…`;
+  const tick = () => {
+    const sp = Number($("#speed").value);
+    if (view.n < view.order.length) view.n += sp;
+    else if (view.path && view.walk < view.path.length - 1) view.walk += 0.5;
+    else { $("#msg").textContent = r.path ? `${NAMES[a]} found the fish! 🎉 explored ${r.order.length} cells, path cost ${r.cost}` : "No way to the fish 😿"; table(); draw(); if (then) then(); return; }
+    draw(); anim = requestAnimationFrame(tick);
+  };
+  tick();
+}
+function table() {
+  const done = Object.keys(results).filter((a) => results[a].path);
+  const best = Math.min(...done.map((a) => results[a].cost)), fewest = Math.min(...done.map((a) => results[a].order.length));
+  $("#tbl").innerHTML = ["bfs", "dijkstra", "greedy", "astar"].map((a) => {
+    const r = results[a];
+    if (!r) return `<tr><td><i style="background:${COLORS[a]}"></i>${NAMES[a]}</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td></tr>`;
+    return `<tr><td><i style="background:${COLORS[a]}"></i>${NAMES[a]}</td><td class="${r.order.length === fewest ? "best" : ""}">${r.order.length}</td>
+      <td>${r.path ? r.cost : "∞"}</td><td>${r.path && r.cost === best ? "✅" : "❌"}</td></tr>`;
+  }).join("");
+}
+
+// ---------- editing ----------
+let painting = false;
+function cellAt(e) { const b = cv.getBoundingClientRect(); return [Math.floor((e.clientX - b.left) * cv.width / b.width / CELL), Math.floor((e.clientY - b.top) * cv.height / b.height / CELL)]; }
+function paint(e) {
+  const [x, y] = cellAt(e);
+  if (x < 0 || y < 0 || x >= N || y >= N) return;
+  if (tool === "cat" || tool === "fish") { if (grid[y][x] !== WALL) { if (tool === "cat") cat = [x, y]; else fish = [x, y]; } }
+  else if (!(x === cat[0] && y === cat[1]) && !(x === fish[0] && y === fish[1])) grid[y][x] = { wall: WALL, mud: MUD, erase: 0 }[tool];
+  view = null; results = {}; table(); draw();
+}
+cv.onpointerdown = (e) => { painting = true; cancelAnimationFrame(anim); paint(e); };
+cv.onpointermove = (e) => painting && tool !== "cat" && tool !== "fish" && paint(e);
+window.onpointerup = () => (painting = false);
+document.querySelectorAll(".tool").forEach((b) => (b.onclick = () => { tool = b.dataset.t; document.querySelectorAll(".tool").forEach((x) => x.classList.toggle("on", x === b)); }));
+document.querySelectorAll(".algo").forEach((b) => (b.onclick = () => { algo = b.dataset.a; document.querySelectorAll(".algo").forEach((x) => x.classList.toggle("on", x === b)); }));
+$("#run").onclick = () => run(algo);
+$("#all").onclick = () => { results = {}; run("bfs", () => run("dijkstra", () => run("greedy", () => run("astar")))); };
+$("#rand").onclick = randomMaze; $("#clear").onclick = clearMaze;
+$("#w").oninput = () => ($("#wv").textContent = Number($("#w").value).toFixed(1));
+randomMaze();
+</script>
+</body>
+</html>
